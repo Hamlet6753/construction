@@ -1,7 +1,7 @@
 backend:
   name: github
   repo: Hamlet6753/construction
-  branch: main
+  branch: dev
 
 media_folder: "src/assets/uploads"
 public_folder: "/assets/uploads"
@@ -58,3 +58,30 @@ collections:
             name: "answer"
             widget: "text"
             required: true
+
+  - name: portfolio
+    label: Портфоліо
+    files:
+      - name: works
+        label: Роботи за роками
+        file: src/_data/portfolio.json
+        format: json
+        fields:
+          - name: years
+            label: Роки
+            widget: list
+            collapsed: true
+            summary: "{{fields.year}}"
+            fields:
+              - {name: year, label: Рік, widget: number, value_type: int, min: 1900, max: 2100}
+              - name: items
+                label: Роботи
+                widget: list
+                collapsed: true
+                summary: "{{fields.text}}"
+                fields:
+                  - {name: text, label: Опис роботи, widget: text}
+                  - {name: image, label: Зображення, widget: image}
+                  - {name: alt, label: Опис зображення, widget: string, required: false}
+                  - {name: docs, label: Документація, widget: select, multiple: true, options: [ПОБ, ПВР, Інше]}
+                  - {name: geo, label: Географія, widget: location_picker, required: false}
