@@ -1,10 +1,90 @@
 <!DOCTYPE html>
 <html lang="uk">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Admin</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 </head>
 <body>
-  <script src="https://unpkg.com/@sveltia/cms/dist/sveltia-cms.js"></script>
+<script>window.CMS_MANUAL_INIT=true;</script>
+<script src="https://unpkg.com/@sveltia/cms@5.7.4/dist/sveltia-cms.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const {createElement:h,useEffect,useRef,useState}=CMS.React;
+const kinds=['Житло','Промисловість','Енергетика','Дороги','Гідротехніка','Укриття','Інше'];
+const fields={title:'Назва для мапи',region:'Область',city:'Населений пункт',street:'Вулиця',house:'Номер будинку'};
+function validPoint(v){
+  return String(v.lat??'').trim()!=='' && String(v.lng??'').trim()!=='' &&
+    Math.abs(+v.lat)<=90 && Math.abs(+v.lng)<=180;
+}
+function LocationPicker({value,onChange,ref}){
+  const v=value?.toJS?.()||value||{};
+  const host=useRef(), map=useRef(), marker=useRef(), latest=useRef(), request=useRef();
+  const [message,setMessage]=useState('');
+  latest.current=patch=>onChange({...v,...patch});
+  CMS.React.useImperativeHandle(ref,()=>({isValid:()=>{
+    if(!v.show)return true;
+    return (Object.keys(fields).every(k=>v[k]?.trim()) && validPoint(v)) || 'Заповніть назву, адресу й координати або вимкніть показ на мапі.';
+  }}));
+  useEffect(()=>{
+    if(!v.show || !window.L)return;
+    const m=map.current=L.map(host.current).setView([49,31],6);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(m);
+    const move=({lat,lng})=>latest.current({lat:lat.toFixed(6),lng:lng.toFixed(6)});
+    m.on('click',e=>move(e.latlng));
+    marker.current=L.marker([49,31],{draggable:true}).on('dragend',e=>move(e.target.getLatLng()));
+    const observer=new ResizeObserver(()=>m.invalidateSize());observer.observe(host.current);
+    return ()=>{observer.disconnect();m.remove();map.current=null;request.current?.abort()};
+  },[v.show]);
+  useEffect(()=>{
+    if(!map.current)return;
+    if(!validPoint(v)){marker.current.remove();return}
+    const pos=[+v.lat,+v.lng];
+    marker.current.setLatLng(pos).addTo(map.current);
+    map.current.setView(pos,Math.max(16,map.current.getZoom()),{animate:false});
+  },[v.show,v.lat,v.lng]);
+  async function find(){
+    if(![v.region,v.city,v.street,v.house].every(s=>s?.trim()))return setMessage('Заповніть усі поля адреси.');
+    request.current?.abort();
+    const ctrl=request.current=new AbortController();
+    const params=new URLSearchParams({format:'jsonv2',countrycodes:'ua',limit:'1',
+      q:[v.house,v.street,v.city,v.region,'Україна'].join(', ')});
+    setMessage('Шукаю...');
+    try{
+      const response=await fetch('https://nominatim.openstreetmap.org/search?'+params,{signal:ctrl.signal});
+      if(!response.ok)throw Error();
+      const [hit]=await response.json();
+      if(!hit)return setMessage('Адресу не знайдено. Вкажіть точку вручну.');
+      latest.current({lat:hit.lat,lng:hit.lon});
+      setMessage('Перевірте маркер: '+hit.display_name);
+    }catch(e){if(!ctrl.signal.aborted)setMessage('Пошук недоступний. Вкажіть точку вручну.')}
+  }
+  const input=([key,label])=>h('label',{key},label,h('input',{
+    style:{display:'block',width:'100%',padding:8,border:'1px solid #999',borderRadius:5},
+    value:v[key]??'',onChange:e=>{
+      const address=['region','city','street','house'].includes(key);
+      request.current?.abort();setMessage('');
+      latest.current({[key]:e.target.value,...(address?{lat:'',lng:''}:{})});
+    }}));
+  return h('div',{style:{display:'grid',gap:10}},
+    h('label',null,h('input',{type:'checkbox',checked:!!v.show,
+      onChange:e=>latest.current({show:e.target.checked,kind:v.kind||'Інше'})}),' Показувати на мапі'),
+    v.show && h(CMS.React.Fragment,null,
+      h('label',null,'Тип об\'єкта ',h('select',{value:v.kind||'Інше',onChange:e=>latest.current({kind:e.target.value})},
+        kinds.map(k=>h('option',{key:k},k)))),
+      ...Object.entries(fields).map(input),
+      h('small',null,'Адресу буде надіслано в OpenStreetMap для пошуку й опубліковано на мапі.'),
+      h('button',{type:'button',onClick:find,disabled:message==='Шукаю...'},'Знайти за адресою'),
+      h('output',null,message),
+      h('div',{ref:host,style:{height:280,isolation:'isolate'}}),
+      h('small',null,'Натисніть на мапу або перетягніть маркер.'),
+      input(['lat','Широта']),input(['lng','Довгота'])));
+}
+CMS.registerFieldType('location_picker',LocationPicker);
+const production=['khomenko-build.work','www.khomenko-build.work','construction-vnv.pages.dev'].includes(location.hostname);
+CMS.init(production?{config:{backend:{name:'github',repo:'Hamlet6753/construction',branch:'main'}}}:{});
+</script>
 </body>
 </html>
